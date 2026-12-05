@@ -465,17 +465,18 @@ body.radar-open{overflow:hidden}
 (function(){
 'use strict';
 
-var APP_VERSION = '1.3.0';
+var APP_VERSION = '1.3.1';
 var STORE_KEY = 'my_weather_v1';
 var CACHE_KEY = 'my_weather_cache_v1';
 var API = 'https://api.open-meteo.com/v1/forecast';
 var GEO = 'https://geocoding-api.open-meteo.com/v1/search';
 
 /* ---------- 初期地点 ---------- */
-/* 自宅: 画面上の表示名は「自宅（北区）」のまま（町名・棟名は表示しない） */
-var DEFAULT_VERSION = 3;   /* 既定地点の版。増やすときは下の migrateState に引き継ぎを書く */
+/* 自宅: 画面上の表示名は「自宅（北区）」のまま（町名・棟名は表示しない）。
+   座標は代表地点にぼかし、気温差は fixedElev（自宅の標高）で合わせる */
+var DEFAULT_VERSION = 4;   /* 既定地点の版。増やすときは下の migrateState に引き継ぎを書く */
 var DEFAULT_PLACES = [
-  {id:'home',     name:'自宅（北区）',        sub:'神戸市北区',          emoji:'🏠', cat:'life', lat:34.7638, lon:135.1884, home:true},
+  {id:'home',     name:'自宅（北区）',        sub:'神戸市北区',          emoji:'🏠', cat:'life', lat:34.7700, lon:135.1800, fixedElev:339, home:true},
   {id:'tennoji',  name:'天王寺（勤務先）',    sub:'大阪市天王寺区',      emoji:'🏢', cat:'life', lat:34.6473, lon:135.5139},
   {id:'nishikujo',name:'西九条（プール）',    sub:'大阪市此花区',        emoji:'🏊', cat:'life', lat:34.6828, lon:135.4668},
   {id:'osaka',    name:'大阪・環状線',        sub:'大阪市北区',          emoji:'🏙️', cat:'work', lat:34.7025, lon:135.4959},
@@ -534,10 +535,11 @@ function migrateState(s){
   s.dv = DEFAULT_VERSION;
   s.places.forEach(function(p){
     if(!p) return;
-    /* 自宅：表示名は「自宅（北区）」のまま、座標は実際の自宅の位置へ（並び順・カテゴリーはそのまま） */
+    /* 自宅：表示名は「自宅（北区）」のまま、座標は代表地点へぼかし、標高だけ自宅の値に固定（並び順・カテゴリーはそのまま） */
     if(p.id === 'home' && homeDefault){
       p.name = homeDefault.name; p.sub = homeDefault.sub;
-      p.lat = homeDefault.lat; p.lon = homeDefault.lon; p.home = true;
+      p.lat = homeDefault.lat; p.lon = homeDefault.lon;
+      p.fixedElev = homeDefault.fixedElev; p.home = true;
     }
   });
   /* 乗務範囲から外した既定地点（自分で追加した地点は id が違うので残る） */
@@ -672,7 +674,12 @@ function saveCache(){
 function urlFor(chunk){
   var lats = chunk.map(function(p){ return p.lat.toFixed(4); }).join(',');
   var lons = chunk.map(function(p){ return p.lon.toFixed(4); }).join(',');
-  return API + '?latitude=' + lats + '&longitude=' + lons +
+  /* 標高を固定した地点（自宅）は &elevation= で上書きし、ぼかした座標でも自宅の気温にする。
+     elevation は座標と同じ数のリストでないと受け付けられないので、固定地点だけでまとめて送る */
+  var elev = chunk.every(function(p){ return p.fixedElev != null; })
+    ? '&elevation=' + chunk.map(function(p){ return p.fixedElev; }).join(',')
+    : '';
+  return API + '?latitude=' + lats + '&longitude=' + lons + elev +
     '&current=temperature_2m,weather_code,wind_speed_10m,apparent_temperature,precipitation,relative_humidity_2m' +
     '&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,relative_humidity_2m' +
     '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset' +
@@ -707,8 +714,14 @@ function fetchAll(){
   if(!places.length){ fetching = null; return Promise.resolve(); }
   loading = true; setRefreshing(true);
 
+  /* 6地点ずつまとめて取得。標高を固定した地点は別のリクエストに分ける（elevation を地点ごとに送るため） */
   var chunks = [];
-  for(var i=0;i<places.length;i+=6) chunks.push(places.slice(i,i+6));
+  places.forEach(function(p){
+    var cur = chunks.length ? chunks[chunks.length-1] : null;
+    var sameKind = cur && (cur[0].fixedElev != null) === (p.fixedElev != null);
+    if(!cur || !sameKind || cur.length >= 6) chunks.push([p]);
+    else cur.push(p);
+  });
 
   fetching = Promise.all(chunks.map(function(chunk){
     return fetch(urlFor(chunk), {cache:'no-store'}).then(function(res){

@@ -15,9 +15,10 @@ function eq(a, b, label) { ok(JSON.stringify(a) === JSON.stringify(b), label, { 
 
 const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 
-/* v1（公開初版）の既定9地点。端末に残っている古い保存データの再現用 */
+/* v1（公開初版）の既定9地点。端末に残っている古い保存データの再現用
+   （v1 当時の自宅の表示名・座標は、コードに残さないようダミー値にしてある） */
 const OLD_PLACES = [
-  { id: 'home', name: '自宅（花山）', sub: '神戸市北区 花山東町', emoji: '🏠', cat: 'life', lat: 34.7639, lon: 135.1886, home: true },
+  { id: 'home', name: '自宅（旧表記）', sub: '神戸市北区 旧町名', emoji: '🏠', cat: 'life', lat: 34.7000, lon: 135.2000, home: true },
   { id: 'tennoji', name: '天王寺（勤務先）', sub: '大阪市天王寺区', emoji: '🏢', cat: 'life', lat: 34.6473, lon: 135.5139 },
   { id: 'nishikujo', name: '西九条（プール）', sub: '大阪市此花区', emoji: '🏊', cat: 'life', lat: 34.6828, lon: 135.4668 },
   { id: 'osaka', name: '大阪・環状線', sub: '大阪市北区', emoji: '🏙️', cat: 'work', lat: 34.7025, lon: 135.4959 },
@@ -80,10 +81,10 @@ function newApp(opts) {
           const nf = mf ? mf[1].split(',').length : 56;
           return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(buildField(nf)) });
         }
-        // latitude の数を数えて地点数とする
+        // latitude の配列（座標）から地点ごとの応答を作る
         const m = String(url).match(/latitude=([^&]+)/);
-        const n = m ? m[1].split(',').length : 8;
-        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(buildFixture(n)) });
+        const lats = m ? m[1].split(',').map(Number) : [];
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(buildFixture(lats.length ? lats : 8)) });
       };
     }
   });
@@ -219,11 +220,21 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   eq(m4.state.places[7].id, 'kyoto', '京都が8番目に詰まる');
   const h4 = m4.state.places.filter(p => p.id === 'home')[0];
   eq([h4.name, h4.sub], ['自宅（北区）', '神戸市北区'], '自宅の表記がぼける');
-  eq([h4.lat, h4.lon], [34.7638, 135.1884], '自宅の座標が実際の自宅の位置になる');
+  eq([h4.lat, h4.lon, h4.fixedElev], [34.77, 135.18, 339], '自宅の座標は代表地点にぼかし、標高を339mに固定');
   const st4 = JSON.parse(app4.window.localStorage.getItem('my_weather_v1'));
-  eq(st4.dv, 3, '引き継ぎ版（dv=3）が保存される');
+  eq(st4.dv, 4, '引き継ぎ版（dv=4）が保存される');
   eq(st4.places.length, 8, '保存内容も8地点');
   eq(app4.doc.querySelectorAll('.list .card').length, 9, '画面も9枚（現在地＋8地点）');
+
+  console.log('11b. v3→4 の引き継ぎ（自宅のぼかし＋標高固定）');
+  const V3_PLACES = OLD_PLACES.filter(p => p.id !== 'shirahama').map(p => p.id === 'home'
+    ? Object.assign({}, p, { name: '自宅（北区）', sub: '神戸市北区', lat: 34.7900, lon: 135.2100 })
+    : p);
+  const app4b = newApp({ seed: { places: V3_PLACES, addCat: 'life', dv: 3 } });
+  await wait(160);
+  const h4b = app4b.window.__mw.state.places.filter(p => p.id === 'home')[0];
+  eq([h4b.lat, h4b.lon, h4b.fixedElev], [34.77, 135.18, 339], 'v3 の自宅も代表地点＋標高339mへ');
+  eq(app4b.window.__mw.state.places.filter(p => p.id === 'tennoji')[0].lat, 34.6473, 'ほかの地点はそのまま');
 
   const app5 = newApp({ seed: { places: OLD_PLACES.concat([{ id: 'px1', name: '白浜', sub: '西牟婁郡白浜町', emoji: '📍', cat: 'work', lat: 33.68, lon: 135.38, home: false }]), addCat: 'work' } });
   await wait(160);
@@ -323,9 +334,11 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const app10 = newApp();
   await wait(180);
   const m10 = app10.window.__mw, d10 = app10.doc;
-  eq(m10.DEFAULT_VERSION, 3, '既定地点の版は3');
+  eq(m10.DEFAULT_VERSION, 4, '既定地点の版は4');
   const h10 = m10.state.places.filter(p => p.id === 'home')[0];
-  eq([h10.lat, h10.lon], [34.7638, 135.1884], '自宅は実際の自宅の座標');
+  eq([h10.lat, h10.lon, h10.fixedElev], [34.77, 135.18, 339], '自宅は代表地点の座標＋標高339m固定');
+  ok(app10.calls[0].indexOf('latitude=34.7700') >= 0 && app10.calls[0].indexOf('elevation=339') >= 0, '自宅のリクエストに座標と &elevation=339 を付ける', app10.calls[0]);
+  ok(app10.calls.every(u => u.indexOf('latitude=') < 0 || u.indexOf('elevation=') >= 0 || u.indexOf('34.7700') < 0), '自宅以外のリクエストには elevation を付けない', app10.calls);
   ok(app10.calls[0].indexOf('relative_humidity_2m') >= 0, 'APIに湿度(relative_humidity_2m)を指定する');
   const hd = m10.placeData['home'];
   eq(hd.elev, 339, 'APIのelevationを標高として保存（339m）');

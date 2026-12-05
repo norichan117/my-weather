@@ -63,12 +63,13 @@ function jmaTimes() {
   await page.route('**/v1/forecast*', async route => {
     const url = route.request().url();
     const m = url.match(/latitude=([^&]+)/);
-    const n = m ? m[1].split(',').length : fixtureN;
+    const lats = m ? m[1].split(',').map(Number) : [];
+    const n = lats.length || fixtureN;
     const isField = url.indexOf('pressure_msl') >= 0 || url.indexOf('wind_direction_10m') >= 0;
     await route.fulfill({
       status: 200,
       contentType: 'application/json; charset=utf-8',
-      body: JSON.stringify(isField ? buildField(n) : buildFixture(n))
+      body: JSON.stringify(isField ? buildField(n) : buildFixture(lats.length ? lats : n))
     });
   });
   await page.route('**/geocoding-api.open-meteo.com/**', async route => {
@@ -370,12 +371,13 @@ function jmaTimes() {
   await page.route('**/v1/forecast*', async route => {
     const url = route.request().url();
     const m = url.match(/latitude=([^&]+)/);
-    const n = m ? m[1].split(',').length : fixtureN;
+    const lats = m ? m[1].split(',').map(Number) : [];
+    const n = lats.length || fixtureN;
     const isField = url.indexOf('pressure_msl') >= 0 || url.indexOf('wind_direction_10m') >= 0;
-    await route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', body: JSON.stringify(isField ? buildField(n) : buildFixture(n)) });
+    await route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', body: JSON.stringify(isField ? buildField(n) : buildFixture(lats.length ? lats : n)) });
   });
   await page.evaluate(() => localStorage.setItem('my_weather_v1', JSON.stringify({ places: [
-    { id: 'home', name: '自宅（花山）', sub: '神戸市北区 花山東町', emoji: '🏠', cat: 'life', lat: 34.7639, lon: 135.1886, home: true },
+    { id: 'home', name: '自宅（旧表記）', sub: '神戸市北区 旧町名', emoji: '🏠', cat: 'life', lat: 34.7000, lon: 135.2000, home: true },
     { id: 'tennoji', name: '天王寺（勤務先）', sub: '大阪市天王寺区', emoji: '🏢', cat: 'life', lat: 34.6473, lon: 135.5139 },
     { id: 'nishikujo', name: '西九条（プール）', sub: '大阪市此花区', emoji: '🏊', cat: 'life', lat: 34.6828, lon: 135.4668 },
     { id: 'osaka', name: '大阪・環状線', sub: '大阪市北区', emoji: '🏙️', cat: 'work', lat: 34.7025, lon: 135.4959 },
@@ -390,13 +392,13 @@ function jmaTimes() {
   ok(await cards() === 9, '旧9地点の保存データでも9枚', await cards());
   const legacyTxt = await page.textContent('.list');
   ok(legacyTxt.indexOf('白浜') < 0, '白浜は一覧から消える');
-  ok(legacyTxt.indexOf('自宅（北区）') >= 0 && legacyTxt.indexOf('花山') < 0, '自宅は「自宅（北区）」表記（花山は出ない）');
+  ok(legacyTxt.indexOf('自宅（北区）') >= 0 && legacyTxt.indexOf('旧表記') < 0, '自宅は「自宅（北区）」表記（旧表記は出ない）');
   const legacy = await page.evaluate(() => JSON.parse(localStorage.getItem('my_weather_v1')));
-  ok(legacy.dv === 3 && legacy.places.length === 8, 'dv=3 で8地点が保存し直される', { dv: legacy.dv, n: legacy.places.length });
+  ok(legacy.dv === 4 && legacy.places.length === 8, 'dv=4 で8地点が保存し直される', { dv: legacy.dv, n: legacy.places.length });
   const legacyHome = await page.evaluate(() => JSON.parse(localStorage.getItem('my_weather_v1')).places.find(p => p.id === 'home'));
-  ok(legacyHome.lat === 34.7638 && legacyHome.lon === 135.1884, '自宅の座標が実際の自宅の位置に更新される', legacyHome);
+  ok(legacyHome.lat === 34.77 && legacyHome.lon === 135.18 && legacyHome.fixedElev === 339, '自宅は代表地点の座標＋標高339mに更新される', legacyHome);
   const pinTxt = await page.$eval('#rmPins', el => el.textContent);
-  ok(pinTxt.indexOf('花山') < 0, 'レーダーのピンにも花山は出ない');
+  ok(pinTxt.indexOf('旧表記') < 0, 'レーダーのピンにも旧表記は出ない');
   await page.screenshot({ path: SHOT + 'mock-08-migrated.' + TAG + 'png' });
 
   console.log('12. 位置情報を拒否されたとき');

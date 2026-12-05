@@ -59,7 +59,7 @@ function ok(cond, label, extra) {
   ok(/湿度 \d+%/.test(liveHomeTxt), '自宅カードに湿度（実データ）', liveHomeTxt);
   ok(/⛰️\s*\d+m/.test(await page.$eval('.card[data-id="home"] .sub', el => el.textContent)), '自宅カードに標高（実データ）', await page.$eval('.card[data-id="home"] .sub', el => el.textContent));
   const liveHomeData = await page.evaluate(() => { const d = window.__mw.placeData['home']; return d ? { elev: d.elev, hum: d.current.hum } : null; });
-  ok(liveHomeData && liveHomeData.elev >= 300 && liveHomeData.elev <= 380, '自宅の標高は花山台地の高さ（300〜380m）', liveHomeData);
+  ok(liveHomeData && liveHomeData.elev === 339, '自宅の標高は固定した339m（実データ）', liveHomeData);
   ok(liveHomeData && liveHomeData.hum >= 0 && liveHomeData.hum <= 100, '自宅の湿度が入っている', liveHomeData);
   ok((await page.textContent('#updated')).indexOf('更新') >= 0, '最終更新時刻', await page.textContent('#updated'));
   ok(await noHScroll(), '横スクロールなし（390px）');

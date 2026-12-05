@@ -1,7 +1,8 @@
 /* マイ天気: テスト用の Open-Meteo 風レスポンス生成
-   地点の並びは state.places と同じ順（latitude の配列順）に返す想定。
-   place i の振る舞い:
-     0 自宅    : 晴れ・降水10%・風3m/s  -> 傘なし / 🚲自転車OK
+   地点は緯度（latitude の値）で見分ける（自宅だけ標高固定で別リクエストになるため、
+   並び順ではなく座標でキャラクターが決まる）。
+   profile ごとの振る舞い:
+     0 自宅    : 晴れ・降水10%・風3m/s  -> 傘なし / 🚲自転車OK（標高 339m）
      1 天王寺  : 雨・降水80%            -> ☔傘
      2 西九条  : 晴れ
      3 大阪    : 強風 12m/s             -> 💨強風
@@ -11,6 +12,26 @@
 */
 const BASE_DATE = '2026-11-23';
 const CURRENT_HOUR = '09:00';
+
+/* 地点は「どのリクエストにまとまるか」で並びが変わるので、緯度（4桁）からキャラクターを決める。
+   これで標高固定の自宅だけ別リクエストになっても、各地点の雨・強風などの見た目は変わらない。 */
+const PROFILE_BY_LAT = {
+  '34.7700': 0, /* 自宅（代表地点の座標） */
+  '34.6473': 1, /* 天王寺 */
+  '34.6828': 2, /* 西九条 */
+  '34.7025': 3, /* 大阪 */
+  '34.5342': 4, /* 鳳 */
+  '34.4347': 5, /* 関西空港 */
+  '34.2323': 6, /* 和歌山 */
+  '34.9858': 7, /* 京都 */
+  '34.7050': 8  /* 現在地（テストのモック位置） */
+};
+const FALLBACK_PROFILE = 6;   /* 知らない座標（検索で追加した地点など）は晴れ */
+
+function profileFor(lat) {
+  const key = typeof lat === 'number' ? lat.toFixed(4) : String(lat);
+  return Object.prototype.hasOwnProperty.call(PROFILE_BY_LAT, key) ? PROFILE_BY_LAT[key] : FALLBACK_PROFILE;
+}
 
 function pad(n) { return (n < 10 ? '0' : '') + n; }
 
@@ -79,9 +100,12 @@ function buildOne(i) {
   };
 }
 
-function buildFixture(count) {
+function buildFixture(arg) {
+  /* 緯度の配列（リクエストの latitude= そのまま）か、地点数を受け取る */
+  const lats = Array.isArray(arg) ? arg : null;
+  const n = lats ? lats.length : arg;
   const out = [];
-  for (let i = 0; i < count; i++) out.push(buildOne(i));
+  for (let i = 0; i < n; i++) out.push(buildOne(lats ? profileFor(lats[i]) : i));
   return out;
 }
 
@@ -106,4 +130,4 @@ function buildField(count) {
   return out;
 }
 
-module.exports = { buildFixture, buildField, BASE_DATE, CURRENT_HOUR };
+module.exports = { buildFixture, buildField, profileFor, BASE_DATE, CURRENT_HOUR };
