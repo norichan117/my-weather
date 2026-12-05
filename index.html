@@ -1074,6 +1074,9 @@ function openSheet(id){
   var el = document.getElementById(id);
   if(!el) return;
   closeSheets();
+  /* スワイプ中の inline 変形が残っていても、開くときは必ず定位置から */
+  el.style.transition = '';
+  el.style.transform = '';
   el.classList.add('open');
   el.setAttribute('aria-hidden','false');
   document.getElementById('overlay').classList.add('open');
