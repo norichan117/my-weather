@@ -25,7 +25,7 @@ function ok(cond, label, extra) {
     })
   });
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' });
-  await ctx.grantPermissions(['geolocation'], { origin: 'https://norichan117.github.io' });
+  await ctx.grantPermissions(['geolocation'], { origin: new (require('url').URL)(URL).origin });
   await ctx.setGeolocation({ latitude: 34.7050, longitude: 135.4900 });
   const page = await ctx.newPage();
   const errs = [];
@@ -55,6 +55,12 @@ function ok(cond, label, extra) {
   ok(await cards() === 9, 'カード9枚（現在地＋8地点）', await cards());
   const temps = await page.$$eval('.list .card .tmp', els => els.map(e => e.textContent.trim()));
   ok(temps.length === 9 && temps.every(t => /\d/.test(t)), '全地点（現在地＋8）に実気温が入っている', temps);
+  const liveHomeTxt = (await page.textContent('.card[data-id="home"]')).replace(/\s+/g, ' ');
+  ok(/湿度 \d+%/.test(liveHomeTxt), '自宅カードに湿度（実データ）', liveHomeTxt);
+  ok(/⛰️\s*\d+m/.test(await page.$eval('.card[data-id="home"] .sub', el => el.textContent)), '自宅カードに標高（実データ）', await page.$eval('.card[data-id="home"] .sub', el => el.textContent));
+  const liveHomeData = await page.evaluate(() => { const d = window.__mw.placeData['home']; return d ? { elev: d.elev, hum: d.current.hum } : null; });
+  ok(liveHomeData && liveHomeData.elev >= 300 && liveHomeData.elev <= 380, '自宅の標高は花山台地の高さ（300〜380m）', liveHomeData);
+  ok(liveHomeData && liveHomeData.hum >= 0 && liveHomeData.hum <= 100, '自宅の湿度が入っている', liveHomeData);
   ok((await page.textContent('#updated')).indexOf('更新') >= 0, '最終更新時刻', await page.textContent('#updated'));
   ok(await noHScroll(), '横スクロールなし（390px）');
   const visible = await page.$$eval('.list .card', els => els.filter(c => { const r = c.getBoundingClientRect(); return r.top < 844 && r.bottom <= 844; }).length);
@@ -93,10 +99,12 @@ function ok(cond, label, extra) {
   });
   await page.evaluate(() => window.__mw.radar.setFrame(0));
   await waitTiles(() => window.__mw.radar.rainTiles());
-  ok((await page.evaluate(() => window.__mw.radar.rainTiles())).loaded >= 1, '過去のコマのタイルも読める');
+  ok((await page.evaluate(() => window.__mw.radar.rainTiles())).loaded >= 1, '先頭（現在）のコマのタイルも読める');
   await page.evaluate(i => window.__mw.radar.setFrame(i), liveFi);
   await page.waitForTimeout(500);
-  ok(/現在|分前|分後/.test(await page.textContent('#rmTag')), '表示中のコマの時刻がわかる', await page.textContent('#rmTag'));
+  const liveTag = await page.textContent('#rmTag');
+  ok(/現在|分後/.test(liveTag), '表示中のコマの時刻がわかる', liveTag);
+  ok(liveTag.indexOf('分前') < 0, '過去のコマは使わない（「分前」を出さない）', liveTag);
   await page.screenshot({ path: SHOT + 'live-10-radar-rain.' + TAG + 'png' });
 
   await page.tap('#rmModes button[data-mode="wind"]');
@@ -144,6 +152,10 @@ function ok(cond, label, extra) {
   ok(await page.$$eval('#dBody .day', els => els.length) === 7, '7日間の予報', await page.$$eval('#dBody .day', els => els.length));
   const hourTemps = await page.$$eval('#dBody .hour .h-temp', els => els.map(e => e.textContent.trim()));
   ok(hourTemps.every(t => /\d/.test(t)), '1時間ごとの気温が入っている', hourTemps.slice(0, 6));
+  const kixTxt = (await page.textContent('#dBody')).replace(/\s+/g, ' ');
+  ok(/⛰️\s*標高 \d+m/.test(kixTxt), '詳細シートに標高（実データ）', kixTxt.slice(0, 260));
+  ok(/湿度 \d+%/.test(kixTxt), '詳細シートに湿度（実データ）');
+  ok(await page.$$eval('#dBody .hour .h-hum', els => els.length) === 24, '時間別の湿度も24コマ');
   await page.screenshot({ path: SHOT + 'live-02-detail.' + TAG + 'png' });
 
   const scrollInfo = await page.evaluate(() => {

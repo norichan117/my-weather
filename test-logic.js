@@ -219,9 +219,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   eq(m4.state.places[7].id, 'kyoto', '京都が8番目に詰まる');
   const h4 = m4.state.places.filter(p => p.id === 'home')[0];
   eq([h4.name, h4.sub], ['自宅（北区）', '神戸市北区'], '自宅の表記がぼける');
-  eq([h4.lat, h4.lon], [34.77, 135.18], '自宅の座標が北区の代表地点にずれる');
+  eq([h4.lat, h4.lon], [34.7638, 135.1884], '自宅の座標が実際の自宅の位置になる');
   const st4 = JSON.parse(app4.window.localStorage.getItem('my_weather_v1'));
-  eq(st4.dv, 2, '引き継ぎ版（dv=2）が保存される');
+  eq(st4.dv, 3, '引き継ぎ版（dv=3）が保存される');
   eq(st4.places.length, 8, '保存内容も8地点');
   eq(app4.doc.querySelectorAll('.list .card').length, 9, '画面も9枚（現在地＋8地点）');
 
@@ -318,6 +318,82 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await wait(160);
   ok(!!d9.querySelector('.card[data-id="geo"]'), '再取得しても崩れない');
   eq(d9.querySelectorAll('.list .card').length, 9, '地点カードはそのまま（現在地＋8）');
+
+  console.log('15. 標高と湿度');
+  const app10 = newApp();
+  await wait(180);
+  const m10 = app10.window.__mw, d10 = app10.doc;
+  eq(m10.DEFAULT_VERSION, 3, '既定地点の版は3');
+  const h10 = m10.state.places.filter(p => p.id === 'home')[0];
+  eq([h10.lat, h10.lon], [34.7638, 135.1884], '自宅は実際の自宅の座標');
+  ok(app10.calls[0].indexOf('relative_humidity_2m') >= 0, 'APIに湿度(relative_humidity_2m)を指定する');
+  const hd = m10.placeData['home'];
+  eq(hd.elev, 339, 'APIのelevationを標高として保存（339m）');
+  eq(hd.current.hum, 62, '現在の湿度を保存（62%）');
+  ok(hd.hourly.relative_humidity_2m && hd.hourly.relative_humidity_2m.length > 0, '時間別の湿度も保持');
+  const card10 = d10.querySelector('.card[data-id="home"]');
+  ok(card10.querySelector('.sub').textContent.indexOf('339m') >= 0, '一覧カードのサブ情報に標高', card10.querySelector('.sub').textContent);
+  ok(card10.querySelector('.sub').textContent.indexOf('神戸市北区') >= 0, 'サブ情報に地名も残る');
+  ok(card10.textContent.indexOf('湿度 62%') >= 0, '一覧カードに「湿度 62%」', card10.textContent.replace(/\s+/g, ' '));
+  const tenno10 = d10.querySelector('.card[data-id="tennoji"]');
+  ok(/⛰️\s*50m/.test(tenno10.querySelector('.sub').textContent), 'ほかの地点にも標高が出る', tenno10.querySelector('.sub').textContent);
+  ok(tenno10.textContent.indexOf('湿度') >= 0, 'ほかの地点にも湿度が出る');
+
+  m10.openDetail('home');
+  await wait(60);
+  const body10 = d10.getElementById('dBody').textContent.replace(/\s+/g, ' ');
+  ok(d10.getElementById('detailSheet').classList.contains('open'), '詳細シートが開く');
+  ok(body10.indexOf('標高 339m') >= 0, '詳細シートに標高', body10.slice(0, 220));
+  ok(body10.indexOf('湿度 62%') >= 0, '詳細シートに現在の湿度');
+  ok(d10.querySelectorAll('#dBody .hour .h-hum').length > 0, '時間別予報にも湿度の行');
+  ok(d10.querySelector('#dBody .hour .h-hum').textContent.indexOf('湿度') >= 0, '時間別の湿度は「湿度」と表記', d10.querySelector('#dBody .hour .h-hum').textContent);
+
+  console.log('16. 雨雲レーダーは未来だけ');
+  const fr10 = m10.radar.frames();
+  ok(fr10.length >= 5, '未来のコマがある', fr10.length);
+  const now10 = Date.now();
+  ok(fr10.every(f => f.t >= now10 - 5 * 60 * 1000), '過去のコマを含まない', fr10.map(f => Math.round((f.t - now10) / 60000)));
+  ok(fr10.every(f => f.t <= now10 + 80 * 60 * 1000), '先は1時間程度まで', fr10.map(f => Math.round((f.t - now10) / 60000)));
+  const tag10 = m10.radar.tag();
+  ok(tag10.indexOf('分前') < 0, '時刻ラベルに「分前」を出さない', tag10);
+  ok(/現在|分後/.test(tag10), '時刻ラベルは「現在」か「N分後」', tag10);
+  ok(d10.getElementById('rmFoot').textContent.indexOf('未来1時間') >= 0, 'レーダーの注記が未来前提', d10.getElementById('rmFoot').textContent);
+
+  console.log('17. 詳細シートをスライドして閉じる');
+  const sheet10 = d10.getElementById('detailSheet');
+  const bodyEl = d10.getElementById('dBody');
+  function touch(el, type, x, y){
+    const ev = new app10.window.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'touches', { value: type === 'touchend' ? [] : [{ clientX: x, clientY: y }] });
+    el.dispatchEvent(ev);
+  }
+  touch(bodyEl, 'touchstart', 120, 300);
+  touch(bodyEl, 'touchmove', 120, 340);
+  await wait(120);
+  touch(bodyEl, 'touchend', 120, 340);
+  ok(sheet10.classList.contains('open'), '少し下げただけでは閉じない（65px未満）');
+  touch(bodyEl, 'touchstart', 120, 300);
+  touch(bodyEl, 'touchmove', 120, 340);
+  touch(bodyEl, 'touchmove', 120, 400);
+  await wait(120);
+  touch(bodyEl, 'touchend', 120, 400);
+  ok(!sheet10.classList.contains('open'), '下へ65px以上スライドすると閉じる');
+
+  m10.openDetail('tennoji');
+  await wait(40);
+  touch(bodyEl, 'touchstart', 300, 300);
+  touch(bodyEl, 'touchmove', 210, 296);
+  touch(bodyEl, 'touchend', 210, 296);
+  ok(!sheet10.classList.contains('open'), '横へ80px以上スライドしても閉じる');
+
+  m10.openDetail('kyoto');
+  await wait(40);
+  touch(bodyEl, 'touchstart', 300, 300);
+  touch(bodyEl, 'touchmove', 270, 296);
+  touch(bodyEl, 'touchend', 270, 296);
+  ok(sheet10.classList.contains('open'), '横スワイプが短ければ閉じない');
+  d10.querySelector('#detailSheet [data-close]').dispatchEvent(new app10.window.Event('click', { bubbles: true }));
+  ok(!sheet10.classList.contains('open'), '閉じるボタンは従来どおり効く');
 
   console.log('\n結果: ' + pass + ' 件成功 / ' + fail + ' 件失敗');
   process.exit(fail ? 1 : 0);

@@ -33,12 +33,15 @@ function buildOne(i) {
   const pop = isRain ? 80 : profile === 5 ? 70 : 10;
   const code = isRain ? (profile === 5 ? 82 : 63) : 1;
 
+  const hum = 62 + (i * 3) % 30;
+
   return {
     latitude: 34.7 - i * 0.05,
     longitude: 135.2 + i * 0.02,
     timezone: 'Asia/Tokyo',
     utc_offset_seconds: 32400,
-    current_units: { temperature_2m: '°C', wind_speed_10m: 'm/s' },
+    elevation: i === 0 ? 339 : 20 + i * 30,
+    current_units: { temperature_2m: '°C', wind_speed_10m: 'm/s', relative_humidity_2m: '%' },
     current: {
       time: BASE_DATE + 'T' + CURRENT_HOUR,
       interval: 900,
@@ -46,7 +49,8 @@ function buildOne(i) {
       weather_code: code,
       wind_speed_10m: wind,
       apparent_temperature: 11 + i,
-      precipitation: isRain ? 0.4 : 0
+      precipitation: isRain ? 0.4 : 0,
+      relative_humidity_2m: hum
     },
     hourly_units: { temperature_2m: '°C', wind_speed_10m: 'm/s', precipitation: 'mm', precipitation_probability: '%' },
     hourly: {
@@ -55,7 +59,8 @@ function buildOne(i) {
       precipitation_probability: t.map((x, k) => (k >= 9 && k <= 20 ? pop : Math.max(0, pop - 40))),
       precipitation: t.map((x, k) => (isRain && k >= 9 && k <= 20 ? 0.6 : 0)),
       weather_code: t.map((x, k) => (isRain && k >= 9 && k <= 20 ? code : 1)),
-      wind_speed_10m: t.map((x, k) => (k >= 9 && k <= 14 ? wind : 2))
+      wind_speed_10m: t.map((x, k) => (k >= 9 && k <= 14 ? wind : 2)),
+      relative_humidity_2m: t.map((x, k) => 45 + (k % 10) * 4 + (i % 3))
     },
     daily_units: { temperature_2m_max: '°C', temperature_2m_min: '°C', precipitation_probability_max: '%', wind_speed_10m_max: 'm/s' },
     daily: {

@@ -103,6 +103,10 @@ function jmaTimes() {
 
   const homeTxt = await page.textContent('.card[data-id="home"]');
   ok(homeTxt.indexOf('自転車OK') >= 0, '自宅は 🚲自転車OK');
+  const homeSub = await page.$eval('.card[data-id="home"] .sub', el => el.textContent);
+  ok(homeSub.indexOf('神戸市北区') >= 0 && /⛰️\s*339m/.test(homeSub), '自宅カードのサブ情報に地名と標高', homeSub);
+  ok(homeTxt.indexOf('湿度 62%') >= 0, '自宅カードに「湿度 62%」', homeTxt.replace(/\s+/g, ' ').slice(0, 160));
+  ok(homeTxt.indexOf('☔') >= 0 && homeTxt.indexOf('湿度') >= 0, '降水確率（☔）と湿度を区別して出す');
   const tenTxt = await page.textContent('.card[data-id="tennoji"]');
   ok(tenTxt.indexOf('傘') >= 0, '雨の地点に ☔傘バッジ');
   const osaTxt = await page.textContent('.card[data-id="osaka"]');
@@ -144,6 +148,12 @@ function jmaTimes() {
   ok(/^\d\d:\d\d/.test(await page.textContent('#rmTag')), '雨雲の時刻ラベルが出る', await page.textContent('#rmTag'));
   const frames = await page.evaluate(() => window.__mw.radar.frames().length);
   ok(frames >= 5, '時間経過アニメーションのコマがある（' + frames + 'コマ）');
+  const frameTs = await page.evaluate(() => window.__mw.radar.frames().map(f => f.t));
+  const nowMs = Date.now();
+  ok(frameTs.every(t => t >= nowMs - 5 * 60 * 1000), '過去のコマは使わない（未来だけ）', frameTs.map(t => Math.round((t - nowMs) / 60000)));
+  ok(frameTs.every(t => t <= nowMs + 80 * 60 * 1000), '先は1時間程度まで', frameTs.map(t => Math.round((t - nowMs) / 60000)));
+  ok((await page.textContent('#rmFoot')).indexOf('未来1時間') >= 0, 'レーダーの注記が未来前提', await page.textContent('#rmFoot'));
+  ok((await page.textContent('#rmTag')).indexOf('分前') < 0, '時刻ラベルに「分前」を出さない', await page.textContent('#rmTag'));
   await page.evaluate(() => window.__mw.radar.play(false));
   const fi1 = await page.evaluate(() => window.__mw.radar.frameIndex());
   await page.waitForTimeout(1400);
@@ -233,7 +243,46 @@ function jmaTimes() {
   ok(await page.$$eval('#dBody .hour', els => els.length) === 24, '1時間ごと24コマ', await page.$$eval('#dBody .hour', els => els.length));
   ok(await page.$$eval('#dBody .day', els => els.length) === 7, '週間予報7日', await page.$$eval('#dBody .day', els => els.length));
   ok((await page.textContent('#dBody .hour')).indexOf('今') >= 0, '先頭コマは「今」');
+  const dTxt = (await page.textContent('#dBody')).replace(/\s+/g, ' ');
+  ok(/⛰️\s*標高 50m/.test(dTxt), '詳細シートに標高（天王寺=50m）', dTxt.slice(0, 260));
+  ok(dTxt.indexOf('湿度 65%') >= 0, '詳細シートに現在の湿度（65%）');
+  ok(await page.$$eval('#dBody .hour .h-hum', els => els.length) === 24, '時間別予報にも湿度（24コマ）');
+  ok((await page.$eval('#dBody .hour .h-hum', el => el.textContent)).indexOf('湿度') >= 0, '時間別の湿度は「湿度」と表記');
   await page.screenshot({ path: SHOT + 'mock-02-detail.' + TAG + 'png' });
+
+  /* 指でスライドして閉じる（実際のタッチイベントを CDP で送る） */
+  const cdp = await ctx.newCDPSession(page);
+  async function touchSwipe(x1, y1, x2, y2, steps) {
+    const n = steps || 8;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x1, y: y1 }] });
+    for (let i = 1; i <= n; i++) {
+      const t = i / n;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x1 + (x2 - x1) * t, y: y1 + (y2 - y1) * t }] });
+      await page.waitForTimeout(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+  await touchSwipe(200, 620, 200, 650);
+  await page.waitForTimeout(450);
+  ok(await page.$eval('#detailSheet', el => el.classList.contains('open')), '30pxのスライドでは閉じない');
+  await touchSwipe(200, 600, 200, 750);
+  await page.waitForTimeout(500);
+  ok(!(await page.$eval('#detailSheet', el => el.classList.contains('open'))), '下へスライドすると閉じる');
+
+  await page.tap('.card[data-id="tennoji"]');
+  await page.waitForTimeout(550);
+  await touchSwipe(330, 560, 180, 566);
+  await page.waitForTimeout(500);
+  ok(!(await page.$eval('#detailSheet', el => el.classList.contains('open'))), '横へ80px以上スライドしても閉じる');
+
+  await page.tap('.card[data-id="tennoji"]');
+  await page.waitForTimeout(550);
+  const hb = await page.$eval('#hoursScroll', el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+  await touchSwipe(hb.x + hb.w * 0.82, hb.y + hb.h / 2, hb.x + hb.w * 0.18, hb.y + hb.h / 2);
+  await page.waitForTimeout(600);
+  ok(await page.$eval('#detailSheet', el => el.classList.contains('open')), '時間別予報の横スワイプでは閉じない');
+  ok(await page.$eval('#hoursScroll', el => el.scrollLeft > 0), '時間別予報は横にスクロールできる', await page.$eval('#hoursScroll', el => el.scrollLeft));
+  await page.evaluate(() => { document.getElementById('hoursScroll').scrollLeft = 0; });
 
   const scroller = await page.evaluate(() => {
     const h = document.getElementById('hoursScroll');
@@ -343,7 +392,9 @@ function jmaTimes() {
   ok(legacyTxt.indexOf('白浜') < 0, '白浜は一覧から消える');
   ok(legacyTxt.indexOf('自宅（北区）') >= 0 && legacyTxt.indexOf('花山') < 0, '自宅は「自宅（北区）」表記（花山は出ない）');
   const legacy = await page.evaluate(() => JSON.parse(localStorage.getItem('my_weather_v1')));
-  ok(legacy.dv === 2 && legacy.places.length === 8, 'dv=2 で8地点が保存し直される', { dv: legacy.dv, n: legacy.places.length });
+  ok(legacy.dv === 3 && legacy.places.length === 8, 'dv=3 で8地点が保存し直される', { dv: legacy.dv, n: legacy.places.length });
+  const legacyHome = await page.evaluate(() => JSON.parse(localStorage.getItem('my_weather_v1')).places.find(p => p.id === 'home'));
+  ok(legacyHome.lat === 34.7638 && legacyHome.lon === 135.1884, '自宅の座標が実際の自宅の位置に更新される', legacyHome);
   const pinTxt = await page.$eval('#rmPins', el => el.textContent);
   ok(pinTxt.indexOf('花山') < 0, 'レーダーのピンにも花山は出ない');
   await page.screenshot({ path: SHOT + 'mock-08-migrated.' + TAG + 'png' });
